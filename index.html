@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Mapa interactivo — Laguna</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+<style>
+html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,'Segoe UI',Roboto,Arial;}
+#map{position:fixed;inset:0;z-index:0;}
+
+/* Controles del mapa */
+.controls{position:absolute;right:14px;top:14px;z-index:1100;display:flex;flex-direction:column;gap:8px;}
+.controls button{background:#fff;border:1px solid #ddd;padding:8px 10px;border-radius:8px;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,0.08);transition:0.2s;}
+.controls button:hover{background:#1f9bd6;color:#fff;border-color:#1f9bd6;}
+
+/* Hotspots */
+.hotspot{
+  width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+  background:rgba(255,255,255,0.95);border:2px solid rgba(0,0,0,0.12);
+  box-shadow:0 2px 6px rgba(0,0,0,0.18);
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+.hotspot:after{
+  content:'';
+  width:12px;height:12px;border-radius:50%;
+  background:#1f9bd6;
+  display:block;
+  transition: background-color 0.3s;
+}
+.hotspot.hovered:after{background:red;}
+.hotspot.active:after{background:red;}
+.hotspot:hover{transform:scale(1.3);box-shadow:0 8px 22px rgba(31,155,214,0.28);}
+
+/* Popup de información */
+.card-popup{width:260px;font-size:14px;line-height:1.25;color:#222;}
+.card-popup img{width:100%;height:120px;object-fit:cover;border-radius:6px;margin-bottom:8px;}
+.card-popup h3{margin:0 0 6px 0;font-size:16px;}
+.card-popup p{margin:0 0 8px;color:#444;font-size:13px;}
+
+/* Menú desplegable de hotspots con scroll moderno */
+#hotspotMenu{
+  display:flex;flex-direction:column;margin-top:4px;background:#fff;
+  border:1px solid #ddd;border-radius:8px;padding:6px;
+  box-shadow:0 4px 14px rgba(0,0,0,0.08);
+  max-height:300px;overflow-y:auto;
+  scrollbar-width:thin;scrollbar-color:#1f9bd6 #f0f0f0;
+  z-index:1200;position:absolute;left:0;right:0;
+  transition:max-height 0.3s ease, opacity 0.3s;opacity:0;
+}
+#hotspotMenu::-webkit-scrollbar{width:8px;}
+#hotspotMenu::-webkit-scrollbar-track{background:#f0f0f0;border-radius:4px;}
+#hotspotMenu::-webkit-scrollbar-thumb{background:#1f9bd6;border-radius:4px;}
+#hotspotMenu.open{max-height:300px;opacity:1;}
+#hotspotMenu li{
+  padding:6px;cursor:pointer;border-radius:4px;transition:background 0.2s,color 0.2s;
+}
+#hotspotMenu li:hover{background:#f0f0f0;}
+#hotspotMenu li.active{background:#1f9bd6;color:#fff;}
+
+@media(max-width:600px){
+.card-popup{width:200px;}
+.card-popup img{height:100px;}
+.controls{right:8px;top:8px;gap:6px;}
+}
+
+/* Loader GIF */
+#loader{position:fixed;inset:0;background:#fff;display:flex;align-items:center;justify-content:center;z-index:2000;}
+#loader img{width:150px;height:150px;}
+</style>
+</head>
+<body>
+
+<div id="loader"><img src="ave.gif" alt="Cargando..."></div>
+<div id="map" style="display:none;"></div>
+
+<div class="controls" style="display:none;">
+  <button id="fitAll">Mostrar todo</button>
+  <button id="toggleFullscreen">Pantalla completa</button>
+  <div style="position:relative;">
+    <button id="toggleHotspots">Lugares</button>
+    <ul id="hotspotMenu"></ul>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script>
+setTimeout(()=>{
+  document.getElementById('loader').style.display='none';
+  document.getElementById('map').style.display='block';
+  document.querySelector('.controls').style.display='flex';
+  initMap();
+},3000);
+
+function initMap(){
+  const IMAGE_URL='laguna.png', IMAGE_WIDTH=2000, IMAGE_HEIGHT=1200, MAX_ZOOM=5;
+  const map=L.map('map',{crs:L.CRS.Simple,zoomControl:true,attributionControl:false});
+
+  const bounds=[[0,0],[IMAGE_HEIGHT, IMAGE_WIDTH]];
+  L.imageOverlay(IMAGE_URL,bounds).addTo(map);
+  map.fitBounds(bounds,{animate:false});
+  map.setMinZoom(map.getZoom());
+  map.setMaxZoom(MAX_ZOOM);
+  map.setMaxBounds(bounds);
+
+  const hotspotsData=[
+    {lat:840,lng:830,title:'Estacionamiento',img:'placeholder.jpg',desc:'ESTACIONAMIENTO PUBLICO DEL LUGAR, CAPACIDAD 13 UNIDADES MOVILES (VEHICULOS)'},
+    {lat:600,lng:830,title:'Comedor',img:'placeholder.jpg',desc:'Gran lugar con sillas y mesas, ideal para disfrutar tus alimentos y pedir tus platillos favoritos'},
+    {lat:650,lng:735,title:'Baños publicos',img:'placeholder.jpg',desc:'Baños sin costo'},
+    {lat:600,lng:733,title:'Literas',img:'placeholder.jpg',desc:'Lugar con camas, para el descanso y meditacion'},
+    {lat:600,lng:767,title:'Vestidores',img:'placeholder.jpg',desc:'Lugar publico para cambiarse/ponerse la ropa'},
+    {lat:680,lng:610,title:'Cabaña Equipda Grande',img:'placeholder.jpg',desc:'Cabaña amplia para descansar, equipada con cuartos y baño'},
+    {lat:510,lng:632,title:'Kayaks',img:'placeholder.jpg',desc:'Pequeña bodega con kayaks y equipo salvavida'},
+    {lat:244,lng:814,title:'Muelle de la laguna',img:'placeholder.jpg',desc:'Muelle con conexion a la laguna, con una pequeña zona de descanso'},
+    {lat:235,lng:1155,title:'Cenote',img:'placeholder.jpg',desc:'Cenote de la laguna'},
+    {lat:664,lng:798,title:'Cocina',img:'placeholder.jpg',desc:'Lugar donde se prepara la comida de forma local'},
+    {lat:655,lng:840,title:'Lobby/Entrada',img:'placeholder.jpg',desc:'Lobby con tienda'},
+    {lat:485,lng:815,title:'Zona publica',img:'placeholder.jpg',desc:'Zona publica equipada con palapas, mesas y sillas'},
+    {lat:470,lng:900,title:'Zona publica 2',img:'placeholder.jpg',desc:'Zona publica equipada con palapas, mesas y sillas'},
+    {lat:550,lng:965,title:'Palapa amplia',img:'placeholder.jpg',desc:'Palapa frente la laguna, con un pequeño comedor'},
+    {lat:550,lng:1075,title:'Cabañas',img:'placeholder.jpg',desc:'Cabañas con baño/luz/lugar de descanso'},
+    {lat:430,lng:1035,title:'Mirador',img:'placeholder.jpg',desc:'Mirador de la laguna'},
+    {lat:435,lng:1160,title:'Ruta hacia el cenote',img:'placeholder.jpg',desc:'Ruta con camino de madera que dirige hacia el cenote dentro la laguna'}
+  ];
+
+  const markers=[], menu=document.getElementById('hotspotMenu');
+
+  hotspotsData.forEach((pt,index)=>{
+    const icon=L.divIcon({html:`<div class="hotspot"></div>`,className:'',iconSize:[28,28],iconAnchor:[14,14]});
+    const marker=L.marker([pt.lat,pt.lng],{icon,draggable:false}).addTo(map);
+
+    marker.on('mouseover',()=>marker._icon.querySelector('div').classList.add('hovered'));
+    marker.on('mouseout',()=>marker._icon.querySelector('div').classList.remove('hovered'));
+
+    marker.on('click', ()=>{
+      markers.forEach(h=>h._icon.querySelector('div').classList.remove('active'));
+      document.querySelectorAll('#hotspotMenu li').forEach(li=>li.classList.remove('active'));
+      marker._icon.querySelector('div').classList.add('active');
+      document.querySelectorAll('#hotspotMenu li')[index].classList.add('active');
+
+      map.flyTo([pt.lat, pt.lng], Math.min(MAX_ZOOM,2), {animate:true, duration:0.8});
+      map.once('moveend', ()=>marker.openPopup());
+    });
+
+    const popupHtml=`<div class="card-popup"><img src="${pt.img}" alt="${pt.title}" /><h3>${pt.title}</h3><p>${pt.desc}</p></div>`;
+    marker.bindPopup(popupHtml,{minWidth:260});
+    markers.push(marker);
+
+    const li=document.createElement('li');
+    li.textContent=pt.title;
+    li.onclick=()=>marker.fire('click');
+    menu.appendChild(li);
+  });
+
+  document.getElementById('fitAll').addEventListener('click',()=>map.flyToBounds(bounds,{animate:true,duration:0.8}));
+  document.getElementById('toggleFullscreen').addEventListener('click',()=>{
+    if(!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+    else document.exitFullscreen?.();
+  });
+
+  const toggleBtn=document.getElementById('toggleHotspots');
+  toggleBtn.addEventListener('click',e=>{e.stopPropagation();menu.classList.toggle('open');});
+  document.addEventListener('click',e=>{if(!menu.contains(e.target)&&e.target!==toggleBtn) menu.classList.remove('open');});
+}
+</script>
+</body>
+</html>
